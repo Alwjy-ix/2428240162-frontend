@@ -2,9 +2,9 @@ const express = require("express");
 const router = express.Router();
 
 const scholarshipController = require("../controllers/scholarshipController");
-const cekApiKey = require("../middlewares/cekApiKey");
 const verifyToken = require("../middlewares/verifyToken");
 const hanyaRole = require("../middlewares/hanyaRole");
+const hanyaAdmin = [verifyToken, hanyaRole("admin")];
 
 // GET /scholarships
 router.get("/", scholarshipController.getAll);
@@ -13,17 +13,15 @@ router.get("/", scholarshipController.getAll);
 router.get("/:id", scholarshipController.getById);
 
 // POST /scholarships
-router.post("/", cekApiKey, scholarshipController.create);
+router.post("/", ...hanyaAdmin, scholarshipController.create);
 
 // PUT /scholarships/:id
-router.put("/:id", cekApiKey, scholarshipController.update);
+router.put("/:id", ...hanyaAdmin, scholarshipController.update);
 
 // DELETE /scholarships/:id
 router.delete(
 	"/:id",
-	cekApiKey,
-	verifyToken,
-	hanyaRole("admin"),
+	...hanyaAdmin,
 	scholarshipController.remove,
 );
 
