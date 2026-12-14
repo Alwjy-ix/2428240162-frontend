@@ -1,3 +1,9 @@
+function errorHttp(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 function notFound(req, res) {
   res.status(404).json({
     status: "error",
@@ -9,14 +15,15 @@ function notFound(req, res) {
 function errorHandler(err, req, res, next) {
   console.error(err);
 
-  res.status(500).json({
+  res.status(err.status || 500).json({
     status: "error",
-    message: "Terjadi kesalahan pada server",
+    message: err.status ? err.message : "Terjadi kesalahan pada server",
     data: null,
   });
 }
 
 module.exports = {
+  errorHttp,
   notFound,
   errorHandler,
 };

@@ -6,11 +6,32 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 
 const logger = require("./middlewares/logger");
-const scholarshipRoutes = require("./routes/scholarshipRoutes");
-const organizerRoutes = require("./routes/organizers");
+function cekApiKey(req, res, next) {
+  const apiKey = req.headers['x-api-key'];
+
+  if (apiKey !== process.env.API_KEY) {
+    return res.status(401).json({ message: 'API key tidak valid' });
+  }
+
+  next();
+}
+
+function errorHttp(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
 
 const { notFound, errorHandler } = require("./middlewares/errorHandler");
+const scholarshipRoutes = require("./routes/scholarshipRoutes");
+const organizerRoutes = require("./routes/organizers");
+const authRoutes = require('./routes/authRoutes');
 
+
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET belum diisi di .env');
+  process.exit(1);
+}
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -49,6 +70,8 @@ app.use("/scholarships", scholarshipRoutes);
 
 // Route organizers
 app.use("/organizers", organizerRoutes);
+
+app.use('/auth', authRoutes);  
 
 // Error handling (harus paling bawah)
 app.use(notFound);
