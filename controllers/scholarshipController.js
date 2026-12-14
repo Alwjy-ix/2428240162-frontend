@@ -42,7 +42,10 @@ async function getAll(req, res, next) {
       .skip(skip)
       .limit(limit);
 
-    res.json(data);
+    res.json({
+      pagination: { page, limit },
+      data,
+    });
   } catch (error) {
     next(error);
   }

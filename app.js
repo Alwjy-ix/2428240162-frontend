@@ -60,6 +60,7 @@ app.get("/", (req, res) => {
       "POST /scholarships",
       "PUT /scholarships/:id",
       "DELETE /scholarships/:id",
+      "GET /organizers",
       "POST /organizers",
     ],
   });

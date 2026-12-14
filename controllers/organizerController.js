@@ -1,6 +1,20 @@
 
 const Organizer = require("../models/organizerModel");
 
+// GET /organizers
+async function getAll(req, res, next) {
+  try {
+    const data = await Organizer.find().sort({ namaOrganisasi: 1 });
+
+    res.status(200).json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 // POST /organizers
 async function create(req, res, next) {
   try {
@@ -31,5 +45,6 @@ async function create(req, res, next) {
 }
 
 module.exports = {
+  getAll,
   create,
 };
