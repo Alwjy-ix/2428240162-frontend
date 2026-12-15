@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import AuthScreen from './AuthScreen';
 import { requestJson } from './api';
+import OrganizerForm from './OrganizerForm';
 import ScholarshipForm from './ScholarshipForm';
 import './App.css';
 
+const Dashboard = lazy(() => import('./Dashboard'));
 const PAGE_SIZES = [2, 5, 10];
 
 function formatCurrency(value) {
@@ -30,8 +32,9 @@ function formatDate(value) {
 function App() {
   const [auth, setAuth] = useState(null);
   const [authLoading, setAuthLoading] = useState(() => Boolean(localStorage.getItem('ruang-beasiswa-token')));
-  const [activeView, setActiveView] = useState('scholarships');
+  const [activeView, setActiveView] = useState('dashboard');
   const [scholarships, setScholarships] = useState([]);
+  const [dashboardScholarships, setDashboardScholarships] = useState([]);
   const [organizers, setOrganizers] = useState([]);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(5);
@@ -39,15 +42,20 @@ function App() {
   const [search, setSearch] = useState('');
   const [pagination, setPagination] = useState({ page: 1, limit: 5 });
   const [scholarshipsLoading, setScholarshipsLoading] = useState(true);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
   const [organizersLoading, setOrganizersLoading] = useState(true);
   const [scholarshipsError, setScholarshipsError] = useState('');
+  const [dashboardError, setDashboardError] = useState('');
   const [organizersError, setOrganizersError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [editorScholarship, setEditorScholarship] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOrganizer, setEditorOrganizer] = useState(null);
+  const [organizerEditorOpen, setOrganizerEditorOpen] = useState(false);
   const [mutationError, setMutationError] = useState('');
   const [mutationBusy, setMutationBusy] = useState(false);
   const [deletingId, setDeletingId] = useState('');
+  const [deletingOrganizerId, setDeletingOrganizerId] = useState('');
 
   useEffect(() => {
     const savedToken = localStorage.getItem('ruang-beasiswa-token');
@@ -67,6 +75,33 @@ function App() {
 
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadDashboardScholarships() {
+      setDashboardLoading(true);
+      setDashboardError('');
+      try {
+        const result = await requestJson('/scholarships?page=1&limit=1000', { signal: controller.signal });
+        if (active) setDashboardScholarships(Array.isArray(result.data) ? result.data : []);
+      } catch (error) {
+        if (active && error.name !== 'AbortError') {
+          setDashboardError(error.message || 'Data dashboard gagal dimuat.');
+          setDashboardScholarships([]);
+        }
+      } finally {
+        if (active) setDashboardLoading(false);
+      }
+    }
+
+    loadDashboardScholarships();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [refreshKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,8 +176,8 @@ function App() {
 
   const canGoNext = scholarships.length === pagination.limit;
   const isAdmin = auth?.user?.role === 'admin';
-  const apiHasError = Boolean(scholarshipsError || organizersError);
-  const apiIsLoading = scholarshipsLoading || organizersLoading;
+  const apiHasError = Boolean(scholarshipsError || dashboardError || organizersError);
+  const apiIsLoading = scholarshipsLoading || dashboardLoading || organizersLoading;
 
   function changeLevel(event) {
     setLevel(event.target.value);
@@ -157,6 +192,7 @@ function App() {
   function completeAuthentication(session) {
     localStorage.setItem('ruang-beasiswa-token', session.token);
     setAuth(session);
+    setActiveView('dashboard');
   }
 
   function signOut() {
@@ -189,6 +225,51 @@ function App() {
       setMutationError(error.message || 'Data beasiswa gagal disimpan.');
     } finally {
       setMutationBusy(false);
+    }
+  }
+
+  function openOrganizerEditor(organizer = null) {
+    setEditorOrganizer(organizer);
+    setMutationError('');
+    setOrganizerEditorOpen(true);
+  }
+
+  async function saveOrganizer(data) {
+    setMutationBusy(true);
+    setMutationError('');
+
+    try {
+      const path = editorOrganizer ? `/organizers/${editorOrganizer._id}` : '/organizers';
+      await requestJson(path, {
+        method: editorOrganizer ? 'PUT' : 'POST',
+        token: auth.token,
+        body: data,
+      });
+      setOrganizerEditorOpen(false);
+      setRefreshKey((current) => current + 1);
+    } catch (error) {
+      setMutationError(error.message || 'Data penyelenggara gagal disimpan.');
+    } finally {
+      setMutationBusy(false);
+    }
+  }
+
+  async function deleteOrganizer(organizer) {
+    const confirmed = window.confirm(`Hapus penyelenggara "${organizer.namaOrganisasi}"?`);
+    if (!confirmed) return;
+
+    setDeletingOrganizerId(organizer._id);
+    setMutationError('');
+    try {
+      await requestJson(`/organizers/${organizer._id}`, {
+        method: 'DELETE',
+        token: auth.token,
+      });
+      setRefreshKey((current) => current + 1);
+    } catch (error) {
+      setMutationError(error.message || 'Penyelenggara gagal dihapus.');
+    } finally {
+      setDeletingOrganizerId('');
     }
   }
 
@@ -227,11 +308,18 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <button className="brand brand-button" onClick={() => setActiveView('scholarships')} type="button">
+          <button className="brand brand-button" onClick={() => setActiveView('dashboard')} type="button">
             <span className="brand-mark" aria-hidden="true">RB</span>
             <span className="brand-wordmark"><span>Ruang</span><span className="brand-light">Beasiswa</span></span>
           </button>
           <nav className="main-nav" aria-label="Navigasi utama">
+            <button
+              className={activeView === 'dashboard' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setActiveView('dashboard')}
+              type="button"
+            >
+              Dashboard
+            </button>
             <button
               className={activeView === 'scholarships' ? 'nav-item active' : 'nav-item'}
               onClick={() => setActiveView('scholarships')}
@@ -272,9 +360,11 @@ function App() {
         <section className="page-heading">
           <div>
             <p className="eyebrow">PUSAT INFORMASI PENDIDIKAN</p>
-            <h1>{activeView === 'scholarships' ? 'Jelajahi beasiswa' : 'Daftar penyelenggara'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Dashboard beasiswa' : activeView === 'scholarships' ? 'Jelajahi beasiswa' : 'Daftar penyelenggara'}</h1>
             <p className="heading-copy">
-              {activeView === 'scholarships'
+              {activeView === 'dashboard'
+                ? 'Ringkasan peluang, penyelenggara, dan nilai bantuan pendidikan.'
+                : activeView === 'scholarships'
                 ? 'Temukan dukungan pendidikan yang sesuai dengan langkahmu berikutnya.'
                 : 'Lembaga yang menghadirkan kesempatan pendidikan.'}
             </p>
@@ -285,7 +375,16 @@ function App() {
           </div>
         </section>
 
-        {activeView === 'scholarships' ? (
+        {activeView === 'dashboard' ? (
+          <Suspense fallback={<div className="loading-state"><span className="loading-mark" /><span>Menyiapkan dashboard</span></div>}>
+            <Dashboard
+              scholarships={dashboardScholarships}
+              organizers={organizers}
+              loading={dashboardLoading || organizersLoading}
+              error={dashboardError || organizersError}
+            />
+          </Suspense>
+        ) : activeView === 'scholarships' ? (
           <>
             <section className="summary-strip" aria-label="Ringkasan data">
               <div className="summary-item">
@@ -472,7 +571,20 @@ function App() {
                 <h2>Penyelenggara beasiswa</h2>
                 <p className="section-subtitle">{organizersLoading ? 'Memuat data' : `${organizers.length} lembaga terdaftar`}</p>
               </div>
+              {isAdmin && (
+                <button className="primary-button create-button" onClick={() => openOrganizerEditor()} type="button">
+                  <span aria-hidden="true">+</span>
+                  Tambah penyelenggara
+                </button>
+              )}
             </div>
+
+            {mutationError && (
+              <div className="message-panel error-panel" role="alert">
+                <span className="message-symbol" aria-hidden="true">!</span>
+                <div><strong>Perubahan gagal</strong><p>{mutationError}</p></div>
+              </div>
+            )}
 
             {organizersError && (
               <div className="message-panel error-panel" role="alert">
@@ -514,6 +626,21 @@ function App() {
                       <p>{organizer.jenisOrganisasi}</p>
                     </div>
                     <span className="organizer-address">{organizer.alamat}</span>
+                    {isAdmin && (
+                      <div className="row-admin-actions organizer-admin-actions">
+                        <button
+                          className="row-action edit-action"
+                          onClick={() => openOrganizerEditor(organizer)}
+                          type="button"
+                        >Ubah</button>
+                        <button
+                          className="row-action delete-action"
+                          disabled={deletingOrganizerId === organizer._id}
+                          onClick={() => deleteOrganizer(organizer)}
+                          type="button"
+                        >{deletingOrganizerId === organizer._id ? 'Menghapus…' : 'Hapus'}</button>
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>
@@ -534,6 +661,15 @@ function App() {
           onSave={saveScholarship}
           organizers={organizers}
           scholarship={editorScholarship}
+        />
+      )}
+      {organizerEditorOpen && (
+        <OrganizerForm
+          busy={mutationBusy}
+          error={mutationError}
+          onClose={() => setOrganizerEditorOpen(false)}
+          onSave={saveOrganizer}
+          organizer={editorOrganizer}
         />
       )}
     </div>
